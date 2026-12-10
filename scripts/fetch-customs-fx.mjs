@@ -337,7 +337,7 @@ function buildProviderRequests(apiKey, queryDateCompact) {
 
   const isAlreadyPctEncoded = /%[0-9A-Fa-f]{2}/.test(apiKey);
   const encodedServiceKey = isAlreadyPctEncoded ? apiKey : encodeURIComponent(apiKey);
-  const datagoUrl = `${DATAGO_FX_ENDPOINT}?serviceKey=${encodedServiceKey}&qryYymmDd=${encodeURIComponent(queryDateCompact)}&imexTp=2`;
+  const datagoUrl = `${DATAGO_FX_ENDPOINT}?serviceKey=${encodedServiceKey}&aplyBgnDt=${encodeURIComponent(queryDateCompact)}&weekFxrtTpcd=2`;
 
   return [
     { label: 'UNI-PASS', url: unipassUrl.toString() },
