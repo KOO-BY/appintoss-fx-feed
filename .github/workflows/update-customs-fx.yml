@@ -1,0 +1,72 @@
+name: Update Customs Weekly FX Feed
+
+on:
+  schedule:
+    # 매주 금요일 18:30 KST (UTC 09:30) & 토요일 09:30 KST (UTC 00:30)
+    - cron: '30 9 * * 5'
+    - cron: '30 0 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: customs-fx-pages
+  cancel-in-progress: false
+
+jobs:
+  update-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch and validate Korea Customs Service FX rates
+        env:
+          UNIPASS_API_KEY: ${{ secrets.UNIPASS_API_KEY }}
+        run: |
+          if [ -z "${UNIPASS_API_KEY:-}" ]; then
+            echo "UNIPASS_API_KEY secret is not configured; keeping existing fx-latest.json seed."
+            exit 0
+          fi
+          node scripts/fetch-customs-fx.mjs
+
+      - name: Commit updated fx-latest.json if changed
+        run: |
+          if [ -n "$(git status --porcelain fx-feed/fx-latest.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add fx-feed/fx-latest.json
+            git commit -m "chore(fx): update weekly Korea Customs Service FX feed"
+            git push
+          else
+            echo "No changes in fx-feed/fx-latest.json."
+          fi
+
+      - name: Stage static fx-feed for GitHub Pages
+        run: |
+          mkdir -p _fx_pages_site
+          cp fx-feed/fx-latest.json _fx_pages_site/fx-latest.json
+          touch _fx_pages_site/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _fx_pages_site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
