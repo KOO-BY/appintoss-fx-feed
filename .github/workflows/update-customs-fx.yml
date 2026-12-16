@@ -33,27 +33,28 @@ jobs:
           UNIPASS_API_KEY: ${{ secrets.UNIPASS_API_KEY }}
         run: |
           if [ -z "${UNIPASS_API_KEY:-}" ]; then
-            echo "UNIPASS_API_KEY secret is not configured; keeping existing fx-latest.json seed."
+            echo "UNIPASS_API_KEY secret is not configured; keeping existing fx-latest.json and fx-global.json seeds."
             exit 0
           fi
-          node scripts/fetch-customs-fx.mjs
+          node scripts/fetch-customs-fx.mjs --with-global
 
-      - name: Commit updated fx-latest.json if changed
+      - name: Commit updated fx-latest.json and fx-global.json if changed
         run: |
-          if [ -n "$(git status --porcelain fx-feed/fx-latest.json)" ]; then
+          if [ -n "$(git status --porcelain fx-feed/fx-latest.json fx-feed/fx-global.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add fx-feed/fx-latest.json
-            git commit -m "chore(fx): update weekly Korea Customs Service FX feed"
+            git add fx-feed/fx-latest.json fx-feed/fx-global.json
+            git commit -m "chore(fx): update weekly Korea Customs Service FX feeds"
             git push
           else
-            echo "No changes in fx-feed/fx-latest.json."
+            echo "No changes in fx-latest.json or fx-global.json."
           fi
 
       - name: Stage static fx-feed for GitHub Pages
         run: |
           mkdir -p _fx_pages_site
           cp fx-feed/fx-latest.json _fx_pages_site/fx-latest.json
+          cp fx-feed/fx-global.json _fx_pages_site/fx-global.json
           touch _fx_pages_site/.nojekyll
 
       - name: Configure GitHub Pages

@@ -7,6 +7,7 @@ const __dirname = path.dirname(__filename);
 const APP_ROOT = path.resolve(__dirname, '..');
 
 export const DEFAULT_FEED_OUTPUT_PATH = path.join(APP_ROOT, 'fx-feed', 'fx-latest.json');
+export const DEFAULT_GLOBAL_FEED_OUTPUT_PATH = path.join(APP_ROOT, 'fx-feed', 'fx-global.json');
 export const UNIPASS_API012_ENDPOINT =
   'https://unipass.customs.go.kr:38010/ext/rest/trifFxrtInfoQry/retrieveTrifFxrtInfo';
 export const DATAGO_FX_ENDPOINT =
@@ -25,6 +26,8 @@ export const FOREIGN_CURRENCIES = [
   'VND',
 ];
 
+export const GLOBAL_FOREIGN_CURRENCIES = [...FOREIGN_CURRENCIES, 'AUD'];
+
 export const BASELINE_OFFICIAL_RATES = Object.freeze({
   KRW: 1,
   USD: 1329.32,
@@ -35,6 +38,11 @@ export const BASELINE_OFFICIAL_RATES = Object.freeze({
   THB: 39.19,
   TWD: 40.35,
   VND: 0.05,
+});
+
+export const BASELINE_GLOBAL_RATES = Object.freeze({
+  ...BASELINE_OFFICIAL_RATES,
+  AUD: 885.5,
 });
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -159,11 +167,36 @@ function extractXmlRecordBlocks(xmlText) {
 }
 
 /**
- * Parses UNI-PASS API012 XML and validates all 9 currencies against ±30% Fail-Safe bounds.
+ * Parses UNI-PASS API012 XML and validates all 9 currencies (`fx-latest.json`) against ±30% Fail-Safe bounds.
  */
 export function parseAndBuildFxFeedFromXml(
   xmlText,
   options = {},
+) {
+  return parseAndBuildParameterizedFxFeed(xmlText, options, {
+    foreignCurrencies: FOREIGN_CURRENCIES,
+    baselineRates: BASELINE_OFFICIAL_RATES,
+  });
+}
+
+/**
+ * Parses UNI-PASS API012 XML and validates all 10 currencies (including `AUD` for `fx-global.json`)
+ * against ±30% Fail-Safe bounds.
+ */
+export function parseAndBuildGlobalFxFeedFromXml(
+  xmlText,
+  options = {},
+) {
+  return parseAndBuildParameterizedFxFeed(xmlText, options, {
+    foreignCurrencies: GLOBAL_FOREIGN_CURRENCIES,
+    baselineRates: BASELINE_GLOBAL_RATES,
+  });
+}
+
+function parseAndBuildParameterizedFxFeed(
+  xmlText,
+  options,
+  { foreignCurrencies, baselineRates },
 ) {
   if (typeof xmlText !== 'string' || !xmlText.trim()) {
     throw new Error('Empty UNI-PASS XML payload');
@@ -177,7 +210,7 @@ export function parseAndBuildFxFeedFromXml(
   }
 
   const referenceRates = {
-    ...BASELINE_OFFICIAL_RATES,
+    ...baselineRates,
     ...(options.referenceRates ?? {}),
   };
 
@@ -193,7 +226,7 @@ export function parseAndBuildFxFeedFromXml(
     }
 
     const code = extractTagText(block, ['currSgn', 'currCd', 'curUnit']).toUpperCase();
-    if (!FOREIGN_CURRENCIES.includes(code)) {
+    if (!foreignCurrencies.includes(code)) {
       continue;
     }
 
@@ -232,7 +265,7 @@ export function parseAndBuildFxFeedFromXml(
   }
 
   const rates = { KRW: 1 };
-  for (const code of FOREIGN_CURRENCIES) {
+  for (const code of foreignCurrencies) {
     const val = extracted[code];
     if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) {
       throw new Error(`Missing or non-positive currency rate in XML: ${code}`);
@@ -286,12 +319,12 @@ export function parseAndBuildFxFeedFromXml(
   };
 }
 
-function readExistingFeedSafe(filePath) {
+function readExistingFeedSafe(filePath, foreignCurrencies = FOREIGN_CURRENCIES) {
   if (!fs.existsSync(filePath)) return null;
   try {
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     if (!raw || typeof raw !== 'object' || !raw.rates) return null;
-    for (const code of ['KRW', ...FOREIGN_CURRENCIES]) {
+    for (const code of ['KRW', ...foreignCurrencies]) {
       const v = raw.rates[code];
       if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
         return null;
@@ -352,6 +385,7 @@ async function fetchAndParseAcrossProviders({
   timeoutMs,
   referenceRates,
   nowMs,
+  parserFn = parseAndBuildFxFeedFromXml,
 }) {
   const requests = buildProviderRequests(apiKey, queryDateCompact);
   let lastErr = null;
@@ -364,7 +398,7 @@ async function fetchAndParseAcrossProviders({
         timeoutMs,
         req.label,
       );
-      return parseAndBuildFxFeedFromXml(xmlText, {
+      return parserFn(xmlText, {
         referenceRates,
         queryDateCompact,
         nowMs,
@@ -389,9 +423,35 @@ function writeJsonAtomic(outputPath, payload) {
  * On any failure, preserves the existing `fx-latest.json` untouched.
  */
 export async function runFetchCustomsFx(options = {}) {
-  const outputPath = options.outputPath ?? DEFAULT_FEED_OUTPUT_PATH;
-  const existingFeed = readExistingFeedSafe(outputPath);
-  const referenceRates = existingFeed?.rates ?? BASELINE_OFFICIAL_RATES;
+  return runFetchParameterizedFx(options, {
+    defaultOutputPath: DEFAULT_FEED_OUTPUT_PATH,
+    foreignCurrencies: FOREIGN_CURRENCIES,
+    baselineRates: BASELINE_OFFICIAL_RATES,
+    parserFn: parseAndBuildFxFeedFromXml,
+  });
+}
+
+/**
+ * Collects weekly customs FX from UNI-PASS API012 (or `--xml-file` fixture),
+ * validates 10 currencies (including `AUD`) & ±30% Fail-Safe bounds, and updates `fx-global.json` atomically.
+ * On any failure, preserves the existing `fx-global.json` untouched.
+ */
+export async function runFetchGlobalCustomsFx(options = {}) {
+  return runFetchParameterizedFx(options, {
+    defaultOutputPath: DEFAULT_GLOBAL_FEED_OUTPUT_PATH,
+    foreignCurrencies: GLOBAL_FOREIGN_CURRENCIES,
+    baselineRates: BASELINE_GLOBAL_RATES,
+    parserFn: parseAndBuildGlobalFxFeedFromXml,
+  });
+}
+
+async function runFetchParameterizedFx(
+  options,
+  { defaultOutputPath, foreignCurrencies, baselineRates, parserFn },
+) {
+  const outputPath = options.outputPath ?? defaultOutputPath;
+  const existingFeed = readExistingFeedSafe(outputPath, foreignCurrencies);
+  const referenceRates = existingFeed?.rates ?? baselineRates;
   const nowMs =
     typeof options.nowMs === 'number' && Number.isFinite(options.nowMs)
       ? options.nowMs
@@ -400,7 +460,7 @@ export async function runFetchCustomsFx(options = {}) {
   let parsedFeed = null;
 
   if (options.xmlText !== undefined) {
-    parsedFeed = parseAndBuildFxFeedFromXml(options.xmlText, {
+    parsedFeed = parserFn(options.xmlText, {
       referenceRates,
       queryDateCompact: options.queryDateCompact,
       nowMs,
@@ -429,6 +489,7 @@ export async function runFetchCustomsFx(options = {}) {
           timeoutMs,
           referenceRates,
           nowMs,
+          parserFn,
         });
         break;
       } catch (err) {
@@ -469,6 +530,8 @@ export async function runFetchCustomsFx(options = {}) {
 function parseCliArgs(argv) {
   const args = {
     outputPath: DEFAULT_FEED_OUTPUT_PATH,
+    globalOutputPath: DEFAULT_GLOBAL_FEED_OUTPUT_PATH,
+    withGlobal: false,
     xmlFile: '',
     queryDateCompact: '',
     dryRun: false,
@@ -477,6 +540,11 @@ function parseCliArgs(argv) {
     const token = argv[i];
     if (token === '--out' && argv[i + 1]) {
       args.outputPath = path.resolve(argv[++i]);
+    } else if (token === '--global-out' && argv[i + 1]) {
+      args.globalOutputPath = path.resolve(argv[++i]);
+      args.withGlobal = true;
+    } else if (token === '--with-global') {
+      args.withGlobal = true;
     } else if (token === '--xml-file' && argv[i + 1]) {
       args.xmlFile = path.resolve(argv[++i]);
     } else if (token === '--date' && argv[i + 1]) {
@@ -500,10 +568,21 @@ if (isMainModule) {
     queryDateCompact: cli.queryDateCompact || undefined,
     dryRun: cli.dryRun,
   })
-    .then((res) => {
+    .then(async (res) => {
       console.log(
         `[fetch-customs-fx] ${res.reason}: ${res.feed.periodLabel} (${res.feed.periodStart} ~ ${res.feed.periodEnd}) -> ${res.outputPath}`,
       );
+      if (cli.withGlobal) {
+        const globalRes = await runFetchGlobalCustomsFx({
+          outputPath: cli.globalOutputPath,
+          xmlText,
+          queryDateCompact: cli.queryDateCompact || undefined,
+          dryRun: cli.dryRun,
+        });
+        console.log(
+          `[fetch-customs-fx:global] ${globalRes.reason}: ${globalRes.feed.periodLabel} (${globalRes.feed.periodStart} ~ ${globalRes.feed.periodEnd}) -> ${globalRes.outputPath}`,
+        );
+      }
     })
     .catch((err) => {
       console.error(
