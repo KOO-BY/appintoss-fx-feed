@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
   "source": "Korea Customs Service UNI-PASS API012",
-  "periodStart": "2026-12-13",
-  "periodEnd": "2026-12-19",
-  "periodLabel": "2026.12.13~12.19",
-  "fetchedAt": "2026-12-17T00:53:57+09:00",
+  "periodStart": "2026-12-20",
+  "periodEnd": "2026-12-26",
+  "periodLabel": "2026.12.20~12.26",
+  "fetchedAt": "2026-12-19T00:52:54+09:00",
   "rates": {
     "KRW": 1,
-    "USD": 1317.78,
-    "JPY": 8.1898,
-    "EUR": 1428.7,
-    "CNY": 197.52,
-    "GBP": 1711.97,
-    "THB": 38.85,
-    "TWD": 39.91,
-    "VND": 0.0506,
-    "AUD": 865.44
+    "USD": 1337.88,
+    "JPY": 8.2709,
+    "EUR": 1436.6,
+    "CNY": 199.6,
+    "GBP": 1716.71,
+    "THB": 39.33,
+    "TWD": 40.43,
+    "VND": 0.0513,
+    "AUD": 862.77
   }
 }
